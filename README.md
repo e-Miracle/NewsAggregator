@@ -7,6 +7,73 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## News Aggregator Backend
+
+Laravel backend for aggregating articles from multiple sources (RSS, NewsAPI), storing them in the database, and exposing REST API for the frontend.
+
+### Data sources
+
+Articles are pulled from these three APIs:
+
+1. **NewsAPI** – 70,000+ sources; search and filtering. Key: [newsapi.org/register](https://newsapi.org/register)
+2. **New York Times** – NYT articles, categories, search. Key: [developer.nytimes.com/get-started](https://developer.nytimes.com/get-started)
+3. **The Guardian** – Guardian content, categories, search. Key: [open-platform.theguardian.com/access](https://open-platform.theguardian.com/access/)
+
+### Setup
+
+1. Copy `.env.example` to `.env`, set `APP_KEY` and database (default: MySQL `newsaggregator`).
+2. Add API keys to `.env`: `NEWSAPI_KEY`, `NYTIMES_API_KEY`, `GUARDIAN_API_KEY`.
+3. Run migrations and seed the three sources (NewsAPI, NYT, The Guardian):
+   ```bash
+   php artisan migrate
+   php artisan db:seed
+   ```
+4. On Windows, if any fetch fails with SSL certificate errors, set `CURL_CA_BUNDLE` to a path to `cacert.pem` or configure PHP’s `openssl.cafile` in `php.ini`.
+
+### Fetching articles
+
+- Fetch from all active sources: `php artisan articles:fetch`
+- Fetch from one source: `php artisan articles:fetch --source=1`
+
+Articles are updated **hourly** when the scheduler runs. In development run:
+
+```bash
+php artisan schedule:work
+```
+
+In production, add a cron entry: `* * * * * cd /path-to-project && php artisan schedule:run >> /dev/null 2>&1`
+
+### API endpoints (versioned: `/api/v1`)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/v1/articles` | List articles (paginated). Query: `q`, `from`, `to`, `sources`, `categories`, `authors`, `per_page` |
+| GET | `/api/v1/articles/{id}` | Single article |
+| GET | `/api/v1/sources` | List sources (query: `include_inactive=1` for all) |
+| GET | `/api/v1/sources/{id}` | Single source |
+| GET | `/api/v1/categories` | List categories |
+| GET | `/api/v1/categories/{id}` | Single category |
+| GET | `/api/v1/preferences` | Get user preferences (auth or `X-Session-Key` / `session_key`) |
+| PUT | `/api/v1/preferences` | Update preferences (body: `selected_sources`, `selected_categories`, `selected_authors`) |
+
+**Articles index query parameters**
+
+- `q` – search in title, description, author
+- `from` – date (Y-m-d) from
+- `to` – date (Y-m-d) to
+- `sources` – comma-separated source IDs or array
+- `categories` – comma-separated category IDs or array
+- `authors` – comma-separated author names or array
+- `per_page` – items per page (max 100, default 15)
+
+### Architecture (DRY, KISS, SOLID)
+
+- **Fetchers**: `App\Contracts\ArticleFetcherInterface` with `supports(string $type)` and `fetch(Source $source)`. Implementations: `NewsApiFetcher`, `GuardianApiFetcher`, `NyTimesApiFetcher`, and optionally `RssArticleFetcher`. New source types = new fetcher class (Open/Closed).
+- **Storage**: `ArticleStoreService` upserts articles (single responsibility). `ArticleAggregationService` orchestrates fetchers and storage (dependency injection of fetchers).
+- **API**: Controllers use Eloquent and request input for filtering; preferences support both authenticated users and session key for guests.
+
+---
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
